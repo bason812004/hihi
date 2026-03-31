@@ -1,40 +1,112 @@
-<h1>Danh sách order</h1>
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Danh sách Order</title>
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
+    <style>
+        body { background-color: #f8f9fa; padding: 20px 0; }
+        .order-card { margin-bottom: 20px; border-radius: 8px; overflow: hidden; }
+        .order-card img { width: 150px; height: 100px; object-fit: cover; }
+        .order-header { font-weight: 600; color: #2c3e50; }
+        .status-badge { font-size: 0.9rem; }
+    </style>
+</head>
+<body>
+<nav class="navbar navbar-expand-lg navbar-dark bg-primary mb-4">
+    <div class="container-lg">
+        <a class="navbar-brand" href="/">Order Management</a>
+    </div>
+</nav>
 
-<p><a href="/form">Tạo order mới</a></p>
+<div class="container-lg">
+    <div class="row mb-4">
+        <div class="col-12">
+            <h1 class="mb-4">Danh sách Order</h1>
+            <a href="/form" class="btn btn-success mb-3">+ Tạo Order Mới</a>
+        </div>
+    </div>
 
-<form action="/" method="get">
-  <input type="text" name="nameQuery" placeholder="Tìm theo tên sự kiện hoặc người sở hữu">
-  <select name="statusQuery">
-  <option value="All">Tất cả</option>
-  <option value="Pending">Pending</option>
-  <option value="Completed">Completed</option>
-  <option value="Cancelled">Cancelled</option>
-  </select>
-  <button type="submit">Tìm</button>
-</form>
+    <div class="row mb-4">
+        <div class="col-12">
+            <form action="/" method="get" class="row g-3">
+                <div class="col-md-6">
+                    <input type="text" name="nameQuery" placeholder="Tìm theo tên khách hàng hoặc sản phẩm" class="form-control" value="<%= nameQuery || '' %>">
+                </div>
+                <div class="col-md-4">
+                    <select name="statusQuery" class="form-select">
+                        <option value="All" <%= statusQuery === 'All' ? 'selected' : '' %>>Tất cả</option>
+                        <option value="Pending" <%= statusQuery === 'Pending' ? 'selected' : '' %>>Pending</option>
+                        <option value="Completed" <%= statusQuery === 'Completed' ? 'selected' : '' %>>Completed</option>
+                        <option value="Cancelled" <%= statusQuery === 'Cancelled' ? 'selected' : '' %>>Cancelled</option>
+                    </select>
+                </div>
+                <div class="col-md-2">
+                    <button type="submit" class="btn btn-primary w-100">Tìm</button>
+                </div>
+            </form>
+        </div>
+    </div>
 
-<% if (orders.length === 0) { %>
-  <p>Không có dữ liệu.</p>
-<% } %>
+    <% if (orders.length === 0) { %>
+        <div class="alert alert-info" role="alert">
+            <strong>Không có dữ liệu.</strong>
+        </div>
+    <% } %>
 
-<% orders.forEach(t => { %>
-  <div class="order">
-  
-  <img src="<%= t.imageUrl || 'https://via.placeholder.com/120x80?text=No+Image' %>" alt="order">
-  <div><strong> Ten nguoi dung<%= t.customerName %></strong></div>
-  <div>San pham: <%= t.productName %></div>
-  <div>Hạng: <%= t.category %></div>
-  <div>Don gia: <%= t.unitPrice %></div>
-  <div>SL: <%= t.quantity %></div>
-  <div>Ngày: <%= t.orderDate %></div>
-  <div>Trạng thái: <%= t.status %></div>
-  
-  <div class="actions">
-    <a href="/orders/<%= t.orderId %>">Xem</a>
-    <a href="/form/<%= t.orderId  %>">Sửa</a>
-    <form action="/orders/delete/<%= t.orderId %>" method="POST" onsubmit="return confirm('Bạn chắc chắn muốn xóa?')">
-    <button type="submit">Xóa</button>
-    </form>
-  </div>
-  </div>
-<% }) %>
+    <div class="row">
+        <% orders.forEach(t => { %>
+            <div class="col-12">
+                <div class="card order-card shadow-sm">
+                    <div class="row g-0">
+                        <div class="col-md-2">
+                            <img src="<%= t.imageUrl || 'https://via.placeholder.com/150x100?text=No+Image' %>" class="img-fluid h-100" alt="order">
+                        </div>
+                        <div class="col-md-7">
+                            <div class="card-body">
+                                <h5 class="card-title order-header"><%= t.customerName %></h5>
+                                <p class="card-text mb-1"><strong>Sản phẩm:</strong> <%= t.productName %></p>
+                                <p class="card-text mb-1"><strong>Hạng:</strong> <%= t.category %></p>
+                                <p class="card-text mb-1"><strong>Đơn giá:</strong> <%= t.unitPrice %> đ</p>
+                                <p class="card-text mb-1"><strong>SL:</strong> <%= t.quantity %></p>
+                                <p class="card-text mb-1"><strong>Ngày:</strong> <%= t.orderDate %></p>
+                                <p class="card-text mb-1"><strong>Tổng tiền:</strong> <%= t.totalAmount || 0 %> đ</p>
+                                <p class="card-text mb-1"><strong>Thành tiền cuối:</strong> <%= t.finalAmount || 0 %> đ</p>
+                                <p class="card-text mb-1"><strong>Kết quả giảm giá:</strong>
+                                    <% if (t.discountRate > 0) { %>
+                                        <span class="badge bg-success"><%= t.discountLabel || 'Được giảm giá' %> (<%= Math.round(t.discountRate * 100) %>%)</span>
+                                    <% } else { %>
+                                        <span class="badge bg-secondary"><%= t.discountLabel || 'Không giảm giá' %></span>
+                                    <% } %>
+                                </p>
+                                <p class="card-text"><strong>Trạng thái:</strong> 
+                                    <% if (t.status === 'Pending') { %>
+                                        <span class="badge bg-warning status-badge"><%= t.status %></span>
+                                    <% } else if (t.status === 'Completed') { %>
+                                        <span class="badge bg-success status-badge"><%= t.status %></span>
+                                    <% } else { %>
+                                        <span class="badge bg-danger status-badge"><%= t.status %></span>
+                                    <% } %>
+                                </p>
+                            </div>
+                        </div>
+                        <div class="col-md-3">
+                            <div class="card-body d-flex flex-column justify-content-center gap-2">
+                                <a href="/orders/<%= t.orderId %>" class="btn btn-info btn-sm">Xem Chi Tiết</a>
+                                <a href="/form/<%= t.orderId %>" class="btn btn-warning btn-sm">Sửa</a>
+                                <form action="/orders/delete/<%= t.orderId %>" method="POST" onsubmit="return confirm('Bạn chắc chắn muốn xóa?')" style="margin: 0;">
+                                    <button type="submit" class="btn btn-danger btn-sm w-100">Xóa</button>
+                                </form>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        <% }) %>
+    </div>
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/js/bootstrap.bundle.min.js"></script>
+</body>
+</html>

@@ -1,185 +1,246 @@
-const {s3Client, dynamoDbClient} = require('../config/aws-config')
+const { s3Client, dynamoDbClient } = require("../config/aws-config");
 const {
-    GetCommand, 
-    PutCommand,
-    DeleteCommand,
-    ScanCommand
-} = require('@aws-sdk/lib-dynamodb')
+  GetCommand,
+  PutCommand,
+  DeleteCommand,
+  ScanCommand,
+} = require("@aws-sdk/lib-dynamodb");
 
-const {
-    PutObjectCommand,
-    DeleteObjectCommand
-} = require('@aws-sdk/client-s3')
- 
+const { PutObjectCommand, DeleteObjectCommand } = require("@aws-sdk/client-s3");
 
-const TableName = "RetailOrders"
-const Bucket = "retailorderss"
+const TableName = "RetailOrders";
+const Bucket = process.env.AWS_S3_BUCKET || "retailorderss";
 
+const ALLOWED_CATEGORIES = ["Electronics", "Fashion", "Grocery"];
+const ALLOWED_STATUS = ["Pending", "Completed", "Cancelled"];
 
+const parsePositiveNumber = (value, fieldName) => {
+  const parsed = Number(value);
+  if (!Number.isFinite(parsed) || parsed <= 0) {
+    throw new Error(`${fieldName} phải lớn hơn 0`);
+  }
+  return parsed;
+};
 
-// ============ HÀM 1: Lay tat ca orders va FILTER ============
-const getAllOrders = async(nameQuery, statusQuery ) =>{
-    const params = {TableName}
-    const condition = []
-    const values ={}
-    
-    //filter by name or orders
+const validateOrderDate = (rawOrderDate) => {
+  if (!rawOrderDate) {
+    throw new Error("Vui lòng nhập ngày đặt hàng");
+  }
 
-    if(nameQuery){
-        condition.push("contains(customerName, :nameQuery) or contains(productName, :nameQuery)")
-        values[":nameQuery"] = nameQuery
-    }
+  const selectedDate = new Date(rawOrderDate);
+  if (Number.isNaN(selectedDate.getTime())) {
+    throw new Error("Ngày đặt hàng không hợp lệ");
+  }
 
-    //filter by status
-    if(statusQuery  && statusQuery !== "All"){
-        condition.push("#statuss = :statusQuery")
-        values[":statusQuery"] =statusQuery
-        params.ExpressionAttributeNames = {"#statuss" :"status"}
-    }
+  const today = new Date();
+  selectedDate.setHours(0, 0, 0, 0);
+  today.setHours(0, 0, 0, 0);
 
-    //ket hop condition
-    if(condition.length > 0){
-        params.FilterExpression = condition.join(" and ")
-        params.ExpressionAttributeValues = values
-    }
+  if (selectedDate > today) {
+    throw new Error("Ngày đặt hàng không được lớn hơn ngày hiện tại");
+  }
 
-    const data = await dynamoDbClient.send( new ScanCommand(params))
-    return data.Items || []
-}
-    
+  return rawOrderDate;
+};
 
-// ============ HÀM 2: LẤY order THEO ID ============
-    const getOrderById = async(orderId)=>{
-        const data = await dynamoDbClient.send(
-            new GetCommand({
-                TableName,
-                Key : {orderId}
-            })
-        )
-        return data.Item || null
-    }
+const calculatePricing = ({ category, quantity, unitPrice }) => {
+  const totalAmount = quantity * unitPrice;
 
+  let discountRate = 0;
+  if (category === "Electronics" && quantity >= 3) {
+    discountRate = 0.08;
+  }
 
+  if (category === "Fashion" && quantity >= 5) {
+    discountRate = 0.12;
+  }
 
-// ============ HÀM 3: THÊM HOẶC CẬP NHẬT order ============
-    const updateOrder = async(orderId , body, file) =>{
+  const finalAmount = Number((totalAmount * (1 - discountRate)).toFixed(2));
 
-    //valorderIdate du lieu dau vao
-        const {
-            customerName,
-            productName,
-            category,
-            quantity, 
-            unitPrice,
-            status,
-            imageUrl, 
-            
-        } = body
+  return {
+    totalAmount,
+    finalAmount,
+    discountRate,
+    discountLabel: discountRate > 0 ? "Được giảm giá" : "Không giảm giá",
+  };
+};
 
-        if(quantity <0 ) throw new Error("Số lượng phải lớn hơn 0")
-        if(unitPrice < 0 ) throw new Error("Don gia phải lớn hơn 0")
-        
+const sanitizeS3Key = (fileName) => fileName.replace(/[^a-zA-Z0-9._-]/g, "_");
 
-    // Tao/cap nhat payload
-        let orderData ={
-        orderId : orderId  ?? Date.now().toString(),
-        customerName,
-        productName,
-            category,
-            quantity, 
-            unitPrice,
-            status, 
-            imageUrl, 
-     }
-    
+const buildAndValidatePayload = (body, existingOrder = null) => {
+  const customerName = (body.customerName || "").trim();
+  const productName = (body.productName || "").trim();
+  const category = (body.category || "").trim();
+  const status = (body.status || "").trim();
 
-    //update neu da co orderId, merge voi du lieu cu 
-    if(orderId){
-        const existingOrder = await dynamoDbClient.send(
-            new GetCommand({TableName, Key : {orderId}})
-        )
+  if (!customerName) {
+    throw new Error("Tên khách hàng không được để trống");
+  }
 
-        if(! existingOrder.Item) throw new Error("Không tìm thấy order  ")
-        orderData = { ...existingOrder.Item, ...body}
-        
-    }
+  if (!productName) {
+    throw new Error("Tên sản phẩm không được để trống");
+  }
 
-   //quan li hinh anh tren s3
+  if (!ALLOWED_CATEGORIES.includes(category)) {
+    throw new Error("Category chỉ được là Electronics, Fashion hoặc Grocery");
+  }
 
-   if(file){
-    //update anh moi 
-    const key = `${Date.now()}-${file.originalname}`
+  if (!ALLOWED_STATUS.includes(status)) {
+    throw new Error("Status chỉ được là Pending, Completed hoặc Cancelled");
+  }
 
+  const quantity = parsePositiveNumber(body.quantity, "Số lượng");
+  const unitPrice = parsePositiveNumber(body.unitPrice, "Đơn giá");
+  const orderDate = validateOrderDate(body.orderDate);
+  const pricing = calculatePricing({ category, quantity, unitPrice });
 
-    await s3Client.send(
-        new PutObjectCommand({
-            Bucket,
-            Body: file.buffer,
-            Key : key,
-            ContentType: file.mimetype
-        })
-     )
-    
-       //xoa anh cu neu co
-       if(orderData.imageUrl){
-        const oldKey = orderData.imageUrl.split("/").pop()
-        await s3Client.send(
-            new DeleteObjectCommand({
-                Bucket,
-                Key : oldKey
-            })
-        )
-       }
-    
-       //cap nhat url moi
-       orderData.imageUrl =`https://${Bucket}.s3.amazonaws.com/${key}`
-   }
+  return {
+    ...existingOrder,
+    customerName,
+    productName,
+    category,
+    quantity,
+    unitPrice,
+    orderDate,
+    status,
+    ...pricing,
+  };
+};
 
-   // ===== BƯỚC 5: LƯU VÀO DYNAMODB =====
-   await dynamoDbClient.send(
-    new PutCommand({
-        TableName,
-        Item: orderData
+const getAllOrders = async (nameQuery, statusQuery) => {
+  const params = { TableName };
+  const filterConditions = [];
+  const values = {};
+
+  if (nameQuery && nameQuery.trim()) {
+    filterConditions.push("(contains(customerName, :nameQuery) OR contains(productName, :nameQuery))");
+    values[":nameQuery"] = nameQuery.trim();
+  }
+
+  if (statusQuery && statusQuery !== "All") {
+    filterConditions.push("#status = :statusQuery");
+    values[":statusQuery"] = statusQuery;
+    params.ExpressionAttributeNames = { "#status": "status" };
+  }
+
+  if (filterConditions.length > 0) {
+    params.FilterExpression = filterConditions.join(" AND ");
+    params.ExpressionAttributeValues = values;
+  }
+
+  const data = await dynamoDbClient.send(new ScanCommand(params));
+  const orders = data.Items || [];
+
+  return orders.sort((a, b) => {
+    const dateA = new Date(a.createdAt || a.orderDate || 0).getTime();
+    const dateB = new Date(b.createdAt || b.orderDate || 0).getTime();
+    return dateB - dateA;
+  });
+};
+
+const getOrderById = async (orderId) => {
+  const data = await dynamoDbClient.send(
+    new GetCommand({
+      TableName,
+      Key: { orderId },
     })
-   )
+  );
+
+  return data.Item || null;
+};
+
+const uploadImageIfNeeded = async (file, currentImageUrl) => {
+  if (!file) {
+    return currentImageUrl;
+  }
+
+  const key = `${Date.now()}-${sanitizeS3Key(file.originalname)}`;
+
+  await s3Client.send(
+    new PutObjectCommand({
+      Bucket,
+      Key: key,
+      Body: file.buffer,
+      ContentType: file.mimetype,
+    })
+  );
+
+  if (currentImageUrl) {
+    const oldKey = currentImageUrl.split("/").pop();
+    if (oldKey) {
+      await s3Client.send(
+        new DeleteObjectCommand({
+          Bucket,
+          Key: oldKey,
+        })
+      );
     }
+  }
 
+  return `https://${Bucket}.s3.amazonaws.com/${key}`;
+};
 
+const updateOrder = async (orderId, body, file) => {
+  const isUpdate = Boolean(orderId);
+  const generatedOrderId = Date.now().toString();
 
-    // ===== Ham 4: xoa order ====
-    const deleteOrderById = async (orderId)=>{
-        //lay ve truoc khi xoa
-        const data = await dynamoDbClient.send(
-            new GetCommand({TableName,
-                Key : {orderId}
-            })
-        )
-
-        //xoa hinh anh tu s3
-        if(data.Item?.imageUrl){
-            const key = data.Item.imageUrl.split("/").pop()
-            await s3Client.send(
-                new DeleteObjectCommand({
-                    Bucket,
-                    Key : key 
-                })
-            )
-        }   
-
-        //xoa ve tu dynamodb
-        await dynamoDbClient.send(
-            new   DeleteCommand({
-                TableName,
-                Key :{orderId}
-            })
-        )
+  let existingOrder = null;
+  if (isUpdate) {
+    existingOrder = await getOrderById(orderId);
+    if (!existingOrder) {
+      throw new Error("Không tìm thấy order");
     }
+  }
 
-    module.exports = {
-        getAllOrders,
-        getOrderById,
-        updateOrder,
-        deleteOrderById
+  const validatedPayload = buildAndValidatePayload(body, existingOrder);
+  const imageUrl = await uploadImageIfNeeded(file, existingOrder?.imageUrl || body.imageUrl || "");
+
+  const orderData = {
+    orderId: orderId || generatedOrderId,
+    createdAt: existingOrder?.createdAt || new Date().toISOString(),
+    imageUrl,
+    ...validatedPayload,
+  };
+
+  await dynamoDbClient.send(
+    new PutCommand({
+      TableName,
+      Item: orderData,
+    })
+  );
+};
+
+const deleteOrderById = async (orderId) => {
+  const data = await dynamoDbClient.send(
+    new GetCommand({
+      TableName,
+      Key: { orderId },
+    })
+  );
+
+  if (data.Item?.imageUrl) {
+    const key = data.Item.imageUrl.split("/").pop();
+    if (key) {
+      await s3Client.send(
+        new DeleteObjectCommand({
+          Bucket,
+          Key: key,
+        })
+      );
     }
+  }
 
-    
+  await dynamoDbClient.send(
+    new DeleteCommand({
+      TableName,
+      Key: { orderId },
+    })
+  );
+};
+
+module.exports = {
+  getAllOrders,
+  getOrderById,
+  updateOrder,
+  deleteOrderById,
+};
