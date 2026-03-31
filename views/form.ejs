@@ -1,0 +1,46 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title><%= isReadonly ? 'Chi tiết order' : (order ? 'Sửa order' : 'Tạo order') %></title>
+</head>
+<body>
+    <h1><%= isReadonly ? 'Chi tiết order' : (order ? 'Sửa order' : 'Tạo order mới') %></h1>
+
+    <form action="<%= isReadonly ? '#' : `/orders/update${order ? `/${order.orderId}` : ''}` %>" method="POST" enctype="multipart/form-data">
+      <input type="text" name="customerName" placeholder="Tên nguoi mua" value="<%= order?.customerName || '' %>" <%= isReadonly ? 'readonly' : 'required' %>>
+      <input type="text" name="productName" placeholder="Tên san pham" value="<%= order?.productName || '' %>" <%= isReadonly ? 'readonly' : 'required' %>>
+
+      <select name="category" <%= isReadonly ? 'disabled' : 'required' %>>
+      <option value="Electronics " <%= order?.category === 'Electronics' ? 'selected' : '' %>>Electronics </option>
+      <option value="Fashion " <%= order?.category === 'Fashion' ? 'selected' : '' %>>Fashion </option>
+      <option value="Grocery" <%= order?.category === 'Grocery' ? 'selected' : '' %>>Grocery</option>
+      </select>
+
+      <input type="number" name="quantity" placeholder="Số lượng" min="1" value="<%= order?.quantity || '' %>" <%= isReadonly ? 'readonly' : 'required' %>>
+      <input type="number" name="unitPrice" placeholder="Giá mỗi order" min="1" value="<%= order?.unitPrice || '' %>" <%= isReadonly ? 'readonly' : 'required' %>>
+
+      <select name="status" <%= isReadonly ? 'disabled' : 'required' %>>
+      <option value="Pending" <%= order?.status === 'Pending ' ? 'selected' : '' %>>Pending </option>
+      <option value="Completed" <%= order?.status === 'Completed ' ? 'selected' : '' %>>Completed </option>
+      <option value="Cancelled" <%= order?.status === 'Cancelled' ? 'selected' : '' %>>Cancelled</option>
+      </select>
+
+      <% if (order?.imageUrl) { %>
+      <img src="<%= order.imageUrl %>" alt="order image" width="220">
+      <% } %>
+
+      <% if (!isReadonly) { %>
+      <input type="file" name="imageUrl" accept="image/*">
+      <button type="submit"><%= order ? 'Cập nhật' : 'Tạo order' %></button>
+      <% } %>
+
+      <% if (typeof error !== 'undefined' && error) { %>
+      <div class="error"><%= error %></div>
+      <% } %>
+    </form>
+
+    <p><a href="/">Quay lại danh sách</a></p>
+</body>
+</html>

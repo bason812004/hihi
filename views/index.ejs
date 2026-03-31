@@ -1,0 +1,40 @@
+<h1>Danh sách order</h1>
+
+<p><a href="/form">Tạo order mới</a></p>
+
+<form action="/" method="get">
+  <input type="text" name="nameQuery" placeholder="Tìm theo tên sự kiện hoặc người sở hữu">
+  <select name="statusQuery">
+  <option value="All">Tất cả</option>
+  <option value="Pending">Pending</option>
+  <option value="Completed">Completed</option>
+  <option value="Cancelled">Cancelled</option>
+  </select>
+  <button type="submit">Tìm</button>
+</form>
+
+<% if (orders.length === 0) { %>
+  <p>Không có dữ liệu.</p>
+<% } %>
+
+<% orders.forEach(t => { %>
+  <div class="order">
+  
+  <img src="<%= t.imageUrl || 'https://via.placeholder.com/120x80?text=No+Image' %>" alt="order">
+  <div><strong> Ten nguoi dung<%= t.customerName %></strong></div>
+  <div>San pham: <%= t.productName %></div>
+  <div>Hạng: <%= t.category %></div>
+  <div>Don gia: <%= t.unitPrice %></div>
+  <div>SL: <%= t.quantity %></div>
+  <div>Ngày: <%= t.orderDate %></div>
+  <div>Trạng thái: <%= t.status %></div>
+  
+  <div class="actions">
+    <a href="/orders/<%= t.orderId %>">Xem</a>
+    <a href="/form/<%= t.orderId  %>">Sửa</a>
+    <form action="/orders/delete/<%= t.orderId %>" method="POST" onsubmit="return confirm('Bạn chắc chắn muốn xóa?')">
+    <button type="submit">Xóa</button>
+    </form>
+  </div>
+  </div>
+<% }) %>
